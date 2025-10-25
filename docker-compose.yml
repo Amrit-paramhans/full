@@ -1,0 +1,69 @@
+version: '3.8'
+
+services:
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      # NOTE: This still points to container 8000, which is correct
+      VITE_API_URL: http://localhost:8000 # Corrected to map style
+    depends_on:
+      - backend
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "8002:8000"  # <-- CRITICAL CHANGE: Changed host port to 8002
+    environment:
+      # FIX: Converted all environment variables to the correct YAML mapping style
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/workflow_db
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      SERPAPI_API_KEY: ${SERPAPI_API_KEY}
+    depends_on:
+      - db
+      - chromadb
+    volumes:
+      - ./backend:/app
+    # The command sequence remains the same
+    command: >
+      /bin/sh -c "
+        echo 'Waiting for Postgres...' &&
+        while ! nc -z db 5432; do
+          sleep 1;
+        done;
+        echo 'Postgres is up. Waiting for ChromaDB...' &&
+        while ! nc -z chromadb 8000; do
+          sleep 1;
+        done;
+        echo 'ChromaDB port is open. Waiting 5 seconds for API server readiness...' &&
+        sleep 5;  # <-- CRITICAL DELAY ADDED HERE
+        echo 'ChromaDB is ready. Starting backend...' &&
+        /usr/local/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
+      "
+
+  db:
+    image: postgres:15
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=workflow_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  chromadb:
+    image: chromadb/chroma:latest
+    ports:
+      - "8001:8000"
+    volumes:
+      - chroma_data:/chroma/data
+
+volumes:
+  postgres_data:
+  chroma_data:
